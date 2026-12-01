@@ -852,10 +852,6 @@ router.post('/:matchId/deliveries', mutationLimiter, authMiddleware, async (req,
             marginType: null,
           };
         } else {
-<<<<<<< HEAD
-=======
-          // Winner in Super Over
->>>>>>> c6514f76092a2df33411637dcfbd16334813e272
           match.status = 'COMPLETED';
           const winnerTeam = margin > 0
             ? (firstSO?.battingTeamName || match.innings2?.battingTeamName || match.team2?.teamName)
