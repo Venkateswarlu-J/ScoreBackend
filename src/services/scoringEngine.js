@@ -81,7 +81,7 @@ class ScoringEngine {
       if (extraType !== 'bye' && extraType !== 'legBye') {
         bowler.runsConceded += deliveryTotal;
       }
-      if (extraType === 'wide')  bowler.widesBowled  = (bowler.widesBowled || 0) + 1;
+      if (extraType === 'wide')   bowler.widesBowled   = (bowler.widesBowled || 0) + 1;
       if (extraType === 'noBall') bowler.noBallsBowled = (bowler.noBallsBowled || 0) + 1;
 
       if (ev.isWicket) {
@@ -105,20 +105,27 @@ class ScoringEngine {
     // ── 6. wicket ────────────────────────────────────────────────────────
     if (ev.isWicket && ev.wicket) {
       innings.wickets += 1;
-      const dismissed = innings.batters.find(b => b.playerId === ev.wicket.dismissedBatterId);
+      const dismissedId = ev.wicket.dismissedBatterId || ev.strikerId;
+      const dismissed = innings.batters.find(b => b.playerId === dismissedId);
       if (dismissed) {
         dismissed.isOut = true;
         dismissed.dismissalType = ev.wicket.type;
-        // Store bowler name for dismissal display
         if (ev.wicket.dismissedBowler) {
           dismissed.dismissalBowler = ev.wicket.dismissedBowler;
         } else {
-          // Look up bowler name from innings bowlers list
-          const bowler = innings.bowlers.find(b => b.playerId === ev.bowlerId);
-          if (bowler) dismissed.dismissalBowler = bowler.displayName;
+          const b = innings.bowlers.find(bw => bw.playerId === ev.bowlerId);
+          if (b) dismissed.dismissalBowler = b.displayName;
         }
         if (ev.wicket.fielderId) dismissed.dismissalFielder = ev.wicket.fielderId;
       }
+
+      // Vacate the dismissed batter's slot BEFORE strike/over rotation
+      if (innings.activeStrikerId === dismissedId) {
+        innings.activeStrikerId = null;
+      } else if (innings.activeNonStrikerId === dismissedId) {
+        innings.activeNonStrikerId = null;
+      }
+
       innings.needNewBatter = true;
       if (innings.wickets >= 10) {
         innings.status = 'COMPLETED';
@@ -126,26 +133,26 @@ class ScoringEngine {
     }
 
     // ── 7. strike rotation ───────────────────────────────────────────────
-    // After end-of-over: ALWAYS swap (bowler changes ends).
-    // Mid-over: swap only on odd total runs.
-    // End-of-over + odd runs: only the end-of-over swap should stand
-    // (the batters already cross).
+    // Two independent steps:
+    //   Step A: Swap ends if batters ran odd runs (runsOffBat + extraRuns).
+    //   Step B: Swap ends again when the 6th legal ball completes an over.
+    // Result on 6th ball:
+    //   - Odd runs (1, 3)  -> swaps twice -> same batter keeps strike
+    //   - Even runs (0,2,4,6) -> swaps once -> other batter gets strike
     const totalRunsForRotation = runsOffBat + extraRuns;
     const isEndOfOver = isLegal && innings.legalBalls % 6 === 0;
 
+    if (totalRunsForRotation % 2 === 1) {
+      const temp = innings.activeStrikerId;
+      innings.activeStrikerId = innings.activeNonStrikerId;
+      innings.activeNonStrikerId = temp;
+    }
+
     if (isEndOfOver) {
-      // End of over: always swap
       const temp = innings.activeStrikerId;
       innings.activeStrikerId = innings.activeNonStrikerId;
       innings.activeNonStrikerId = temp;
       innings.needNewBowler = true;
-    } else {
-      // Mid-over: swap only on odd total
-      if (totalRunsForRotation % 2 === 1) {
-        const temp = innings.activeStrikerId;
-        innings.activeStrikerId = innings.activeNonStrikerId;
-        innings.activeNonStrikerId = temp;
-      }
     }
 
     // ── 8. last ball summary ─────────────────────────────────────────────
@@ -178,15 +185,15 @@ class ScoringEngine {
 
   /**
    * Re-derive full innings state by replaying all DeliveryEvents.
-   * Deletes running totals, resets batter/bowler stats, restores opening
-   * striker/non-striker/bowler, then replays every remaining event.
    *
    * @param {Object} match         - match document
    * @param {number} inningsNumber - 1 or 2
+   * @param {Object} [targetInnings] - optional explicit innings object (for Super Overs)
    * @returns {Object} innings sub-document (mutated)
    */
-  async recalculateInnings(match, inningsNumber) {
-    const innings = inningsNumber === 1 ? match.innings1 : match.innings2;
+  async recalculateInnings(match, inningsNumber, targetInnings = null) {
+    const innings = targetInnings || (inningsNumber === 1 ? match.innings1 : match.innings2);
+    const oversLimit = match.status === 'SUPER_OVER' ? 1 : match.oversPerInnings;
 
     // Reset running totals
     innings.total = 0;
@@ -221,8 +228,7 @@ class ScoringEngine {
       b.noBallsBowled = 0;
     }
 
-    // Restore opening striker/non-striker/bowler from the first entry of each list
-    // (they were set correctly by /setup or /start-innings)
+    // Restore opening striker/non-striker/bowler
     if (innings.batters.length >= 2) {
       innings.activeStrikerId = innings.batters[0].playerId;
       innings.activeNonStrikerId = innings.batters[1].playerId;
@@ -237,9 +243,21 @@ class ScoringEngine {
       inningsNumber,
     }).sort({ sequence: 1 });
 
-    // Replay each event
+    // Track incoming batters if wickets occurred prior to the undone ball
+    let nextBatterIdx = 2;
+
     for (const ev of events) {
-      this.applyDelivery(innings, ev, match.oversPerInnings);
+      this.applyDelivery(innings, ev, oversLimit);
+
+      if (ev.isWicket && nextBatterIdx < innings.batters.length) {
+        const incomingId = innings.batters[nextBatterIdx++].playerId;
+        if (!innings.activeStrikerId) {
+          innings.activeStrikerId = incomingId;
+        } else if (!innings.activeNonStrikerId) {
+          innings.activeNonStrikerId = incomingId;
+        }
+        innings.needNewBatter = false;
+      }
     }
 
     return innings;
@@ -255,8 +273,7 @@ class ScoringEngine {
   }
 
   /**
-   * Calculate run rate (runs per ball for the test, or runs per over for display)
-   * The tests expect runs per ball, so we return that.
+   * Calculate run rate (runs per ball)
    */
   calculateRunRate(total, legalBalls) {
     if (legalBalls === 0) return 0;

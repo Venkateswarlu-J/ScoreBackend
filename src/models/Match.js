@@ -1,7 +1,9 @@
 const mongoose = require('mongoose');
 
 // Allowed overs formats: Super Over (0), 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 50
-const ALLOWED_OVERS = [1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 50];
+// const ALLOWED_OVERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 25, 30, 50];
+const MIN_OVERS=1;
+const MAX_OVERS=100;
 
 const batterStatsSchema = new mongoose.Schema({
   playerId: { type: String, required: true },
@@ -91,12 +93,13 @@ const matchSchema = new mongoose.Schema({
   oversPerInnings: {
     type: Number,
     required: true,
-    enum: [1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 50],
+    min: MIN_OVERS,
+    max: MAX_OVERS,
     validate: {
       validator: function(v) {
-        return ALLOWED_OVERS.includes(v);
+        return Number.isInteger(v) && v >= MIN_OVERS && v <= MAX_OVERS;
       },
-      message: 'Overs must be Super Over (0), 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, or 50'
+      message: 'Overs must be inbounded to 1 and 100'
     }
   },
   venue: { type: String, default: null },
@@ -171,4 +174,4 @@ matchSchema.methods.toPublicJSON = function () {
 };
 
 module.exports = mongoose.model('Match', matchSchema);
-module.exports.ALLOWED_OVERS = ALLOWED_OVERS;
+// module.exports.ALLOWED_OVERS = ALLOWED_OVERS;
