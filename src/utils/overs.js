@@ -1,11 +1,7 @@
 /**
  * Allowed overs formats: Super Over (0), 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 50
  */
-<<<<<<< HEAD
 const ALLOWED_OVERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 25, 30, 50];
-=======
-const ALLOWED_OVERS = [1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 50];
->>>>>>> c6514f76092a2df33411637dcfbd16334813e272
 
 /**
  * Get human-readable label for overs format
