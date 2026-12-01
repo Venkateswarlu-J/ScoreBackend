@@ -380,6 +380,7 @@ router.post('/:matchId/deliveries', mutationLimiter, authMiddleware, async (req,
         margin: wktsRemaining,
         marginType: 'wickets',
       };
+      match.result.manOfTheMatch = scoringEngine.calculateManOfTheMatch(match);
     } else if (match.status === 'LIVE' && match.currentInnings === 2 && currentInnings.target != null && currentInnings.total >= currentInnings.target) {
       currentInnings.status = 'COMPLETED';
       inningsJustCompleted = true;
@@ -393,6 +394,7 @@ router.post('/:matchId/deliveries', mutationLimiter, authMiddleware, async (req,
           marginType: 'wickets',
         };
       }
+      match.result.manOfTheMatch = scoringEngine.calculateManOfTheMatch(match);
     }
 
     if (match.status === 'SUPER_OVER') {
@@ -921,6 +923,10 @@ router.post('/:matchId/complete', mutationLimiter, authMiddleware, async (req, r
         };
       }
     }
+
+    // Calculate Man of the Match
+    match.result.manOfTheMatch = scoringEngine.calculateManOfTheMatch(match);
+    match.markModified('result');
 
     await match.save();
 

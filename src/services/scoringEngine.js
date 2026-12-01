@@ -289,6 +289,116 @@ class ScoringEngine {
     if (ballsRemaining === 0) return 0;
     return runsNeeded / ballsRemaining;
   }
+
+  /**
+   * Auto-calculate Man of the Match across all played innings.
+   * Respects manual override if scorer already locked a custom pick.
+   */
+  calculateManOfTheMatch(match) {
+    if (match.result?.manOfTheMatch?.isManualOverride) {
+      return match.result.manOfTheMatch;
+    }
+
+    const playerMap = new Map();
+    const winnerTeam = match.result?.winner || null;
+
+    const getOrCreatePlayer = (playerId, displayName, teamName) => {
+      if (!playerMap.has(playerId)) {
+        playerMap.set(playerId, {
+          playerId,
+          displayName: displayName || playerId,
+          teamName,
+          runs: 0,
+          ballsFaced: 0,
+          fours: 0,
+          sixes: 0,
+          wickets: 0,
+          runsConceded: 0,
+          legalBallsBowled: 0,
+          maidens: 0,
+        });
+      }
+      return playerMap.get(playerId);
+    };
+
+    const collectInnings = (inn) => {
+      if (!inn) return;
+      for (const b of inn.batters || []) {
+        const p = getOrCreatePlayer(b.playerId, b.displayName, inn.battingTeamName);
+        p.runs += b.runs || 0;
+        p.ballsFaced += b.ballsFaced || 0;
+        p.fours += b.fours || 0;
+        p.sixes += b.sixes || 0;
+      }
+      for (const bw of inn.bowlers || []) {
+        const p = getOrCreatePlayer(bw.playerId, bw.displayName, inn.bowlingTeamName);
+        p.wickets += bw.wickets || 0;
+        p.runsConceded += bw.runsConceded || 0;
+        p.legalBallsBowled += bw.legalBallsBowled || 0;
+        p.maidens += bw.maidens || 0;
+      }
+    };
+
+    collectInnings(match.innings1);
+    collectInnings(match.innings2);
+    if (Array.isArray(match.superOvers)) {
+      match.superOvers.forEach(collectInnings);
+    }
+
+    let bestPlayer = null;
+    let highestPoints = -Infinity;
+
+    for (const p of playerMap.values()) {
+      let points = 0;
+
+      // Batting impact
+      points += p.runs * 1;
+      points += p.fours * 4;
+      points += p.sixes * 6;
+      if (p.runs >= 20 && p.ballsFaced > 0) {
+        const sr = (p.runs / p.ballsFaced) * 100;
+        if (sr >= 150) points += 5;
+      }
+
+      // Bowling impact
+      points += p.wickets * 20;
+      points += p.maidens * 10;
+      if (p.legalBallsBowled >= 6) {
+        const econ = p.runsConceded / (p.legalBallsBowled / 6);
+        if (econ <= 6.0) points += 5;
+      }
+
+      // Winning side bonus
+      if (winnerTeam && p.teamName === winnerTeam) {
+        points += 10;
+      }
+
+      if (points > highestPoints) {
+        highestPoints = points;
+        bestPlayer = p;
+      }
+    }
+
+    if (!bestPlayer) return null;
+
+    // Build readable highlight summary e.g. "45 (22) & 2/14"
+    const parts = [];
+    if (bestPlayer.ballsFaced > 0 || bestPlayer.runs > 0) {
+      parts.push(`${bestPlayer.runs} (${bestPlayer.ballsFaced})`);
+    }
+    if (bestPlayer.legalBallsBowled > 0 || bestPlayer.wickets > 0) {
+      parts.push(`${bestPlayer.wickets}/${bestPlayer.runsConceded}`);
+    }
+
+    return {
+      playerId: bestPlayer.playerId,
+      displayName: bestPlayer.displayName,
+      teamName: bestPlayer.teamName,
+      points: Math.round(highestPoints),
+      summary: parts.join(' & ') || 'Match Impact',
+      isManualOverride: false,
+    };
+  }
 }
 
 module.exports = ScoringEngine;
