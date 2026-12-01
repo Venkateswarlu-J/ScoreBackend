@@ -19,6 +19,7 @@ const { mutationLimiter, readLimiter } = require('./middleware/rateLimiter');
 
 const matchRoutes = require('./routes/matchRoutes');
 const tournamentRoutes = require('./routes/tournamentRoutes');
+const adminRoutes = require('./routes/adminRoutes');
 
 const app = express();
 const server = http.createServer(app);
@@ -96,6 +97,7 @@ app.get('/health', (req, res) => {
 // API routes
 app.use('/api/matches', readLimiter, matchRoutes);
 app.use('/api/tournaments', readLimiter, tournamentRoutes);
+app.use('/api/admin', adminRoutes);
 
 // 404 handler
 app.use((req, res) => {

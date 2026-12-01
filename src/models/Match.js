@@ -142,6 +142,14 @@ const matchSchema = new mongoose.Schema({
     resultText: { type: String, default: null },
     margin: { type: Number, default: null },
     marginType: { type: String, enum: ['runs', 'wickets', null], default: null },
+    manOfTheMatch: {
+      playerId: { type: String, default: null },
+      displayName: { type: String, default: null },
+      teamName: { type: String, default: null },
+      points: { type: Number, default: 0 },
+      summary: { type: String, default: null },
+      isManualOverride: { type: Boolean, default: false },
+    },
   },
   scorerTokenHash: {
     type: String,
